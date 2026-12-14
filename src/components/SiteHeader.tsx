@@ -2,14 +2,21 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag } from 'lucide-react';
+import { Flame, Home, Package, ShoppingBag, Sparkles, Zap } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import { BRAND } from '@/data/brand';
 
 const NAV_LINKS = [
-  { href: '/', label: 'Нүүр' },
+  { href: '/', label: 'Нүүр', icon: Home },
   { href: '/products', label: 'Бүтээгдэхүүн' },
   { href: '/about', label: 'Бидний тухай' },
+];
+
+const PRODUCT_SHORTCUTS = [
+  { href: '/products?category=magic-maze-2', label: 'Magic Maze 2 (30K)', icon: Sparkles },
+  { href: '/products?category=g8000', label: 'G8000 (8K)', icon: Flame },
+  { href: '/products?category=bundles', label: 'PRO SET', icon: Package },
+  { href: '/products?category=mini2200', label: 'Mini 2200', icon: Zap },
 ];
 
 export function SiteHeader() {
@@ -39,20 +46,38 @@ export function SiteHeader() {
           </div>
         </Link>
 
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Үндсэн цэс">
+        <nav className="hidden items-center gap-1 lg:flex" aria-label="Үндсэн цэс">
           {NAV_LINKS.map((link) => {
             const active = pathname === link.href;
+            const Icon = link.icon;
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
                   active
                     ? 'bg-zinc-950 text-white'
                     : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950'
                 }`}
               >
-                {link.label}
+                {Icon && <Icon className="h-3.5 w-3.5" />}
+                <span>{link.label}</span>
+              </Link>
+            );
+          })}
+
+          <span className="mx-2 h-5 w-px bg-zinc-200" aria-hidden="true" />
+
+          {PRODUCT_SHORTCUTS.map((shortcut) => {
+            const Icon = shortcut.icon;
+            return (
+              <Link
+                key={shortcut.href}
+                href={shortcut.href}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200/70 bg-violet-50/80 px-3 py-1.5 text-xs font-semibold text-zinc-800 transition-colors hover:border-violet-400 hover:bg-violet-100 hover:text-violet-950"
+              >
+                <Icon className="h-3.5 w-3.5 text-violet-700" />
+                <span>{shortcut.label}</span>
               </Link>
             );
           })}
@@ -73,8 +98,9 @@ export function SiteHeader() {
         </button>
       </div>
 
+      {/* Mobile / Tablet nav + product shortcuts */}
       <nav
-        className="flex items-center gap-1.5 border-t border-zinc-100 px-4 py-2 md:hidden"
+        className="flex items-center gap-1.5 overflow-x-auto border-t border-zinc-100 px-4 py-2 lg:hidden"
         aria-label="Мобайл цэс"
       >
         {NAV_LINKS.map((link) => {
@@ -83,11 +109,25 @@ export function SiteHeader() {
             <Link
               key={link.href}
               href={link.href}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${
                 active ? 'bg-zinc-950 text-white' : 'text-zinc-600'
               }`}
             >
               {link.label}
+            </Link>
+          );
+        })}
+        <span className="mx-1 h-4 w-px shrink-0 bg-zinc-200" aria-hidden="true" />
+        {PRODUCT_SHORTCUTS.map((shortcut) => {
+          const Icon = shortcut.icon;
+          return (
+            <Link
+              key={shortcut.href}
+              href={shortcut.href}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-900"
+            >
+              <Icon className="h-3 w-3 text-violet-700" />
+              <span>{shortcut.label}</span>
             </Link>
           );
         })}
