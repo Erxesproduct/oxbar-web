@@ -1,9 +1,37 @@
 'use client';
 
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
+import { EBarimtReceiptCard } from '@/components/EBarimtReceiptCard';
+import { EBarimtSelector } from '@/components/EBarimtSelector';
+import { OrderStatusTracker } from '@/components/OrderStatusTracker';
 import { ProductModal } from '@/components/ProductModal';
+import { QPayPanel } from '@/components/QPayPanel';
 import { useStore } from '@/context/StoreContext';
+import { BRAND } from '@/data/brand';
+import {
+  calculateDeliveryFee,
+  DELIVERY_ZONES,
+  type DeliveryZoneId,
+} from '@/data/delivery';
+import {
+  buildEBarimtReceipt,
+  isValidMongolianTin,
+  type EBarimtSelection,
+} from '@/lib/ebarimt';
 import { formatMNT } from '@/lib/erxes';
+import { createQPayInvoice, type QPayInvoice } from '@/lib/qpay';
+
+type DrawerStep = 'cart' | 'checkout' | 'payment' | 'receipt';
 
 export function CartCheckoutDrawer() {
   const {
@@ -14,9 +42,85 @@ export function CartCheckoutDrawer() {
     addToCart,
     updateQuantity,
     removeItem,
+    clearCart,
     selectedProduct,
     setSelectedProduct,
+    lastOrder,
+    setLastOrder,
+    advanceLastOrderStatus,
   } = useStore();
+
+  const [step, setStep] = useState<DrawerStep>('cart');
+  const [customerName, setCustomerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [orderNote, setOrderNote] = useState('');
+  const [zoneId, setZoneId] = useState<DeliveryZoneId>('ub-zone-a');
+  const [ebarimt, setEbarimt] = useState<EBarimtSelection>({
+    type: 'individual',
+    orgTin: '',
+    orgName: '',
+  });
+  const [pendingOrderNumber, setPendingOrderNumber] = useState('');
+  const [pendingInvoice, setPendingInvoice] = useState<QPayInvoice | null>(null);
+  const [formError, setFormError] = useState('');
+
+  const deliveryFeeMnt = calculateDeliveryFee(zoneId);
+  const grandTotalMnt = subtotalMnt + deliveryFeeMnt;
+
+  const handleProceedToPayment = () => {
+    setFormError('');
+    if (!customerName.trim() || !phone.trim()) {
+      setFormError('Нэр болон холбогдох утасны дугаараа оруулна уу.');
+      return;
+    }
+    if (zoneId !== 'pickup' && !address.trim()) {
+      setFormError('Хүргэлтийн хаягаа дэлгэрэнгүй оруулна уу.');
+      return;
+    }
+    if (ebarimt.type === 'organization' && !isValidMongolianTin(ebarimt.orgTin)) {
+      setFormError('Байгууллагын 7 оронтой ТТД-г зөв оруулна уу.');
+      return;
+    }
+
+    const orderNum = `OXB-${Date.now().toString().slice(-6)}`;
+    const invoice = createQPayInvoice({
+      orderNumber: orderNum,
+      amountMnt: grandTotalMnt,
+    });
+    setPendingOrderNumber(orderNum);
+    setPendingInvoice(invoice);
+    setStep('payment');
+  };
+
+  const handleConfirmQPay = () => {
+    if (!pendingInvoice) return;
+    const receipt = buildEBarimtReceipt({
+      orderNumber: pendingOrderNumber,
+      selection: ebarimt,
+      subtotalMnt,
+      deliveryFeeMnt,
+    });
+
+    setLastOrder({
+      orderNumber: pendingOrderNumber,
+      customerName: customerName.trim(),
+      phone: phone.trim(),
+      address:
+        zoneId === 'pickup' ? `Өөрөө авах (${BRAND.phone})` : address.trim(),
+      note: orderNote.trim() || undefined,
+      zoneId,
+      items: [...items],
+      subtotalMnt,
+      deliveryFeeMnt,
+      totalMnt: grandTotalMnt,
+      qpayInvoice: pendingInvoice,
+      receipt,
+      status: 'paid',
+    });
+    clearCart();
+    setStep('receipt');
+  };
 
   return (
     <>
@@ -32,7 +136,7 @@ export function CartCheckoutDrawer() {
           className="fixed inset-0 z-50 flex justify-end bg-zinc-950/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Сагс"
+          aria-label="Сагс болон захиалга"
           onClick={closeCart}
         >
           <div
@@ -40,7 +144,25 @@ export function CartCheckoutDrawer() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
-              <h2 className="text-base font-bold text-zinc-950">Миний сагс</h2>
+              <div className="flex items-center gap-2">
+                {(step === 'checkout' || step === 'payment') && (
+                  <button
+                    type="button"
+                    onClick={() => setStep(step === 'payment' ? 'checkout' : 'cart')}
+                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                    aria-label="Буцах"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                )}
+                <h2 className="text-base font-bold text-zinc-950">
+                  {step === 'cart' && 'Миний сагс'}
+                  {step === 'checkout' && 'Хүргэлт & eBarimt'}
+                  {step === 'payment' && 'QPay төлбөр'}
+                  {step === 'receipt' && 'Захиалгын баримт'}
+                </h2>
+              </div>
+
               <button
                 type="button"
                 onClick={closeCart}
@@ -52,77 +174,229 @@ export function CartCheckoutDrawer() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5">
-              {items.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-14 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400">
-                    <ShoppingBag className="h-7 w-7" />
-                  </div>
-                  <h3 className="mt-4 text-sm font-bold text-zinc-950">
-                    Таны сагс хоосон байна
-                  </h3>
-                  <p className="mt-1 max-w-xs text-xs text-zinc-500">
-                    OXBAR Magic Maze 2 (30K), G8000 болон PRO SET багц бүтээгдэхүүнээс сонгоорой.
-                  </p>
-                </div>
-              ) : (
-                <ul className="space-y-3">
-                  {items.map(({ product, quantity }) => (
-                    <li
-                      key={product.id}
-                      className="flex gap-3 rounded-2xl border border-zinc-200 p-3"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="h-16 w-16 shrink-0 rounded-xl bg-zinc-50 object-contain p-1"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="line-clamp-2 text-xs font-semibold text-zinc-950">
-                          {product.name}
-                        </div>
-                        <div className="mt-1 text-xs font-bold text-violet-800">
-                          {formatMNT(product.priceMnt)}
-                        </div>
-                        <div className="mt-2 flex items-center justify-between">
-                          <div className="inline-flex items-center rounded-lg border border-zinc-200">
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(product.id, -1)}
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center text-zinc-600 hover:bg-zinc-100"
-                              aria-label="Тоо хасах"
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                            <span className="px-2.5 text-xs font-semibold">
-                              {quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(product.id, 1)}
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center text-zinc-600 hover:bg-zinc-100"
-                              aria-label="Тоо нэмэх"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeItem(product.id)}
-                            className="cursor-pointer text-zinc-400 hover:text-rose-600"
-                            aria-label="Устгах"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
+              {step === 'cart' && (
+                <>
+                  {items.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-14 text-center">
+                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400">
+                        <ShoppingBag className="h-7 w-7" />
                       </div>
-                    </li>
-                  ))}
-                </ul>
+                      <h3 className="mt-4 text-sm font-bold text-zinc-950">
+                        Таны сагс хоосон байна
+                      </h3>
+                      <p className="mt-1 max-w-xs text-xs text-zinc-500">
+                        OXBAR Magic Maze 2 (30K), G8000 болон PRO SET багц бүтээгдэхүүнээс сонгоорой.
+                      </p>
+                      {lastOrder && (
+                        <button
+                          type="button"
+                          onClick={() => setStep('receipt')}
+                          className="mt-5 cursor-pointer rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-700 hover:border-violet-700"
+                        >
+                          Сүүлийн захиалга харах ({lastOrder.orderNumber})
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-2 rounded-xl bg-zinc-950 px-3.5 py-2.5 text-xs text-white">
+                        <Truck className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>
+                          PickPack хүргэлт · 12:00-оос өмнө тухайн өдрийн 14:00-д гарна
+                        </span>
+                      </div>
+
+                      <ul className="space-y-3">
+                        {items.map(({ product, quantity }) => (
+                          <li
+                            key={product.id}
+                            className="flex gap-3 rounded-2xl border border-zinc-200 p-3"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={product.imageUrl}
+                              alt={product.name}
+                              className="h-16 w-16 shrink-0 rounded-xl bg-zinc-50 object-contain p-1"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="line-clamp-2 text-xs font-semibold text-zinc-950">
+                                {product.name}
+                              </div>
+                              <div className="mt-1 text-xs font-bold text-violet-800">
+                                {formatMNT(product.priceMnt)}
+                              </div>
+
+                              <div className="mt-2 flex items-center justify-between">
+                                <div className="inline-flex items-center rounded-lg border border-zinc-200">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQuantity(product.id, -1)}
+                                    className="flex h-7 w-7 cursor-pointer items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                                    aria-label="Тоо хасах"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="px-2.5 text-xs font-semibold">
+                                    {quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQuantity(product.id, 1)}
+                                    className="flex h-7 w-7 cursor-pointer items-center justify-center text-zinc-600 hover:bg-zinc-100"
+                                    aria-label="Тоо нэмэх"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeItem(product.id)}
+                                  className="cursor-pointer text-zinc-400 hover:text-rose-600"
+                                  aria-label="Устгах"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {step === 'checkout' && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-zinc-200 p-4">
+                    <h3 className="text-sm font-bold text-zinc-950">Хүлээн авагч</h3>
+                    <div className="mt-3 space-y-2.5">
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Таны нэр *"
+                        className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-violet-700"
+                      />
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="Утасны дугаар (ж: 85857505) *"
+                        className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-violet-700"
+                      />
+                      {zoneId !== 'pickup' && (
+                        <textarea
+                          rows={2}
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder="Дүүрэг, хороо, байр, орц, хаалганы тоот *"
+                          className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-violet-700"
+                        />
+                      )}
+                      <input
+                        type="text"
+                        value={orderNote}
+                        onChange={(e) => setOrderNote(e.target.value)}
+                        placeholder="Нэмэлт тайлбар (PRO SET бол сонгосон амтаа бичнэ үү)"
+                        className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs outline-none focus:border-violet-700"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-zinc-200 p-4">
+                    <h3 className="text-sm font-bold text-zinc-950">Хүргэлтийн бүс</h3>
+                    <div className="mt-3 space-y-2">
+                      {DELIVERY_ZONES.map((zone) => {
+                        const fee = calculateDeliveryFee(zone.id);
+                        const selected = zoneId === zone.id;
+                        return (
+                          <button
+                            key={zone.id}
+                            type="button"
+                            onClick={() => setZoneId(zone.id)}
+                            className={`w-full cursor-pointer rounded-xl border p-3 text-left transition-colors ${
+                              selected
+                                ? 'border-violet-700 bg-violet-50/70'
+                                : 'border-zinc-200 hover:border-zinc-400'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-zinc-950">
+                                {zone.name}
+                              </span>
+                              <span className="text-xs font-bold text-violet-700">
+                                {fee === 0 ? 'Үнэгүй' : formatMNT(fee)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-zinc-500">
+                              {zone.eta} · {zone.description}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <EBarimtSelector value={ebarimt} onChange={setEbarimt} />
+
+                  {formError && (
+                    <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                      {formError}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {step === 'payment' && pendingInvoice && (
+                <div className="space-y-4">
+                  <QPayPanel
+                    invoice={pendingInvoice}
+                    isPaid={false}
+                    onConfirmPayment={handleConfirmQPay}
+                  />
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] text-zinc-600">
+                    Төлбөр баталгаажмагц таны <strong>eBarimt</strong> цахим баримт болон{' '}
+                    <strong>PickPack</strong> хүргэлтийн захиалга автоматаар үүснэ.
+                  </div>
+                </div>
+              )}
+
+              {step === 'receipt' && lastOrder && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl bg-zinc-950 p-4 text-white">
+                    <div className="flex items-center gap-2 text-emerald-400">
+                      <CheckCircle2 className="h-5 w-5" />
+                      <span className="text-sm font-bold">Захиалга баталгаажлаа!</span>
+                    </div>
+                    <p className="mt-1 text-xs text-violet-200">
+                      Захиалгын дугаар:{' '}
+                      <strong className="font-mono text-white">
+                        {lastOrder.orderNumber}
+                      </strong>
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {lastOrder.customerName} · {lastOrder.phone}
+                    </p>
+                    {lastOrder.note && (
+                      <p className="mt-1 text-[11px] text-emerald-300">
+                        Тайлбар: {lastOrder.note}
+                      </p>
+                    )}
+                  </div>
+
+                  <EBarimtReceiptCard receipt={lastOrder.receipt} />
+
+                  <OrderStatusTracker
+                    currentStatus={lastOrder.status}
+                    onAdvanceStatus={advanceLastOrderStatus}
+                  />
+                </div>
               )}
             </div>
 
-            {items.length > 0 && (
+            {step === 'cart' && items.length > 0 && (
               <div className="border-t border-zinc-200 p-5">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-zinc-600">Нийт дүн</span>
@@ -130,6 +404,56 @@ export function CartCheckoutDrawer() {
                     {formatMNT(subtotalMnt)}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setStep('checkout')}
+                  className="mt-3 w-full cursor-pointer rounded-xl bg-violet-700 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-violet-800"
+                >
+                  Захиалга үргэлжлүүлэх
+                </button>
+              </div>
+            )}
+
+            {step === 'checkout' && (
+              <div className="border-t border-zinc-200 p-5">
+                <div className="space-y-1 text-xs text-zinc-600">
+                  <div className="flex justify-between">
+                    <span>Барааны дүн</span>
+                    <span>{formatMNT(subtotalMnt)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Хүргэлт</span>
+                    <span>
+                      {deliveryFeeMnt === 0 ? 'Үнэгүй' : formatMNT(deliveryFeeMnt)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-zinc-200 pt-2 text-sm font-extrabold text-zinc-950">
+                    <span>Төлөх дүн</span>
+                    <span>{formatMNT(grandTotalMnt)}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleProceedToPayment}
+                  className="mt-3 w-full cursor-pointer rounded-xl bg-zinc-950 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-violet-700"
+                >
+                  QPay нэхэмжлэх үүсгэх
+                </button>
+              </div>
+            )}
+
+            {step === 'receipt' && (
+              <div className="border-t border-zinc-200 p-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('cart');
+                    closeCart();
+                  }}
+                  className="w-full cursor-pointer rounded-xl bg-zinc-950 px-4 py-3 text-sm font-bold text-white hover:bg-violet-700"
+                >
+                  Дэлгүүр рүү буцах
+                </button>
               </div>
             )}
           </div>
