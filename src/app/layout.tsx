@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { CartCheckoutDrawer } from '@/components/CartCheckoutDrawer';
+import { SiteFooter } from '@/components/SiteFooter';
+import { SiteHeader } from '@/components/SiteHeader';
+import { StoreProvider } from '@/context/StoreContext';
 import { BRAND } from '@/data/brand';
 import './globals.css';
 
@@ -26,7 +30,14 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         />
       </head>
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        <StoreProvider>
+          <SiteHeader />
+          <div className="min-h-[70vh]">{children}</div>
+          <SiteFooter />
+          <CartCheckoutDrawer />
+        </StoreProvider>
+      </body>
     </html>
   );
 }
